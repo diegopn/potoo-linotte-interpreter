@@ -25,7 +25,7 @@ Linotte is an educational programming language written in French. This interpret
 
 ### Verified binary targets
 
-The v0.1.1 GitHub release provides native builds for these targets:
+The v0.2.0 GitHub release provides native builds for these targets:
 
 - Linux x86_64 GNU (`x86_64-unknown-linux-gnu`), as a `.tar.gz` archive
 - Windows x86_64 MSVC (`x86_64-pc-windows-msvc`), as a `.zip` archive containing `potoo-linotte.exe`
@@ -52,96 +52,36 @@ Save this Linotte book as `bonjour.liv`:
 affiche "Bonjour !"
 ```
 
+## Development
+
+Use Rust 1.93 or later for local development. Run these commands from the repository root:
+
+```sh
+cargo fmt --all -- --check
+cargo check --locked
+cargo test --locked --all-targets
+```
+
+## License
+
+This project is licensed under [GPL-3.0-or-later](LICENSE).
+
+## Support
+
+If this interpreter is useful in your work, you can support its continued development:
+
+<p align="left">
+  <a href="https://github.com/sponsors/diegopn"><img alt="Become a sponsor" src="https://img.shields.io/badge/Become_a_sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white"></a>
+</p>
+
+## Project policies
+
+- [Code of conduct](CODE_OF_CONDUCT.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+- [GPL-3.0-or-later license](LICENSE)
+
 ## Standalone command-line runner
-
-### Install a prebuilt CLI
-
-The v0.1.1 release provides native CLI packages for Linux x86_64 GNU, Windows x86_64 MSVC, Intel macOS x86_64, and Apple silicon macOS arm64. Download the archive for your system and `SHA256SUMS` from the [latest release](https://github.com/diegopn/potoo-linotte-interpreter/releases/latest), then run the commands below from the folder containing both files. Each archive contains `potoo-linotte` (or `potoo-linotte.exe` on Windows) and the repository license. The package does not include a sample book; use your own `.liv` file or create the example shown above.
-
-#### Linux x86_64 GNU
-
-```sh
-set -euo pipefail
-archive="potoo-linotte-interpreter-v0.1.1-x86_64-unknown-linux-gnu.tar.gz"
-grep -F "  $archive" SHA256SUMS | sha256sum --check -
-tar -xzf "$archive"
-mkdir -p "$HOME/.local/bin"
-install -m 755 "${archive%.tar.gz}/potoo-linotte" "$HOME/.local/bin/potoo-linotte"
-export PATH="$HOME/.local/bin:$PATH"
-potoo-linotte bonjour.liv
-```
-
-To keep the command available in new Linux sessions, add the `export PATH="$HOME/.local/bin:$PATH"` line to your shell profile.
-
-#### Windows x86_64 MSVC (PowerShell)
-
-```powershell
-$archive = "potoo-linotte-interpreter-v0.1.1-x86_64-pc-windows-msvc.zip"
-$line = Get-Content .\SHA256SUMS | Where-Object { $_.EndsWith("  $archive") } | Select-Object -First 1
-if (-not $line) { throw "No SHA256SUMS entry found for $archive" }
-$expected = ($line -split '\s+')[0]
-$actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($actual -ne $expected) { throw "SHA-256 mismatch for $archive" }
-$installDir = Join-Path $env:USERPROFILE ".local\bin"
-New-Item -ItemType Directory -Force $installDir | Out-Null
-Expand-Archive -LiteralPath $archive -DestinationPath $installDir
-$exe = Join-Path $installDir "potoo-linotte-interpreter-v0.1.1-x86_64-pc-windows-msvc\potoo-linotte.exe"
-& $exe .\bonjour.liv
-```
-
-To run `potoo-linotte.exe` from any folder, add `$env:USERPROFILE\.local\bin\potoo-linotte-interpreter-v0.1.1-x86_64-pc-windows-msvc` to your user `Path` environment variable in Windows Settings.
-
-#### Intel macOS x86_64
-
-```sh
-set -euo pipefail
-archive="potoo-linotte-interpreter-v0.1.1-x86_64-apple-darwin.tar.gz"
-grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
-tar -xzf "$archive"
-mkdir -p "$HOME/.local/bin"
-install -m 755 "${archive%.tar.gz}/potoo-linotte" "$HOME/.local/bin/potoo-linotte"
-export PATH="$HOME/.local/bin:$PATH"
-potoo-linotte bonjour.liv
-```
-
-#### Apple silicon macOS arm64
-
-```sh
-set -euo pipefail
-archive="potoo-linotte-interpreter-v0.1.1-aarch64-apple-darwin.tar.gz"
-grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
-tar -xzf "$archive"
-mkdir -p "$HOME/.local/bin"
-install -m 755 "${archive%.tar.gz}/potoo-linotte" "$HOME/.local/bin/potoo-linotte"
-export PATH="$HOME/.local/bin:$PATH"
-potoo-linotte bonjour.liv
-```
-
-On macOS, add the `export PATH="$HOME/.local/bin:$PATH"` line to `~/.zprofile` to keep the command available in future sessions.
-
-### Install from source
-
-Install Rust 1.93 or later, then install the CLI from the stable `main` branch:
-
-```sh
-cargo install --git https://github.com/diegopn/potoo-linotte-interpreter.git --branch main --locked --bin potoo-linotte
-```
-
-Alternatively, clone the repository and build or install the checked-out source:
-
-```sh
-git clone --branch main https://github.com/diegopn/potoo-linotte-interpreter.git
-cd potoo-linotte-interpreter
-cargo install --path . --locked --bin potoo-linotte
-```
-
-To run a book directly from a source checkout without installing the executable, use:
-
-```sh
-cargo run --locked --bin potoo-linotte -- bonjour.liv
-```
-
-Cargo places an installed executable in its configured binary directory. Ensure that directory is included in your `PATH` to invoke `potoo-linotte` from any folder.
 
 ### Command-line usage
 
@@ -165,6 +105,95 @@ printf 'Jade\n' | potoo-linotte salut.liv
 ```
 
 For a numeric actor, the runner repeats the input when it cannot parse the value as a number. File, parsing and runtime errors are reported to standard error with the book path and source location when available. The process exits with a failure status when it cannot run the book; invalid command-line usage exits with status 2.
+
+## Install a prebuilt runner
+
+The v0.2.0 release provides native CLI packages for Linux x86_64 GNU, Windows x86_64 MSVC, Intel macOS x86_64, and Apple silicon macOS arm64. Download the archive for your system and `SHA256SUMS` from the [latest release](https://github.com/diegopn/potoo-linotte-interpreter/releases/latest), then run the commands below from the folder containing both files. Each archive contains `potoo-linotte` (or `potoo-linotte.exe` on Windows) and the repository license. The package does not include a sample book; use your own `.liv` file or create the example shown above.
+
+### Linux x86_64 GNU
+
+```sh
+set -euo pipefail
+archive="potoo-linotte-interpreter-v0.2.0-x86_64-unknown-linux-gnu.tar.gz"
+grep -F "  $archive" SHA256SUMS | sha256sum --check -
+tar -xzf "$archive"
+mkdir -p "$HOME/.local/bin"
+install -m 755 "${archive%.tar.gz}/potoo-linotte" "$HOME/.local/bin/potoo-linotte"
+export PATH="$HOME/.local/bin:$PATH"
+potoo-linotte bonjour.liv
+```
+
+To keep the command available in new Linux sessions, add the `export PATH="$HOME/.local/bin:$PATH"` line to your shell profile.
+
+### Windows x86_64 MSVC (PowerShell)
+
+```powershell
+$archive = "potoo-linotte-interpreter-v0.2.0-x86_64-pc-windows-msvc.zip"
+$line = Get-Content .\SHA256SUMS | Where-Object { $_.EndsWith("  $archive") } | Select-Object -First 1
+if (-not $line) { throw "No SHA256SUMS entry found for $archive" }
+$expected = ($line -split '\s+')[0]
+$actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($actual -ne $expected) { throw "SHA-256 mismatch for $archive" }
+$installDir = Join-Path $env:USERPROFILE ".local\bin"
+New-Item -ItemType Directory -Force $installDir | Out-Null
+Expand-Archive -LiteralPath $archive -DestinationPath $installDir
+$exe = Join-Path $installDir "potoo-linotte-interpreter-v0.2.0-x86_64-pc-windows-msvc\potoo-linotte.exe"
+& $exe .\bonjour.liv
+```
+
+To run `potoo-linotte.exe` from any folder, add `$env:USERPROFILE\.local\bin\potoo-linotte-interpreter-v0.2.0-x86_64-pc-windows-msvc` to your user `Path` environment variable in Windows Settings.
+
+### Intel macOS x86_64
+
+```sh
+set -euo pipefail
+archive="potoo-linotte-interpreter-v0.2.0-x86_64-apple-darwin.tar.gz"
+grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
+tar -xzf "$archive"
+mkdir -p "$HOME/.local/bin"
+install -m 755 "${archive%.tar.gz}/potoo-linotte" "$HOME/.local/bin/potoo-linotte"
+export PATH="$HOME/.local/bin:$PATH"
+potoo-linotte bonjour.liv
+```
+
+### Apple silicon macOS arm64
+
+```sh
+set -euo pipefail
+archive="potoo-linotte-interpreter-v0.2.0-aarch64-apple-darwin.tar.gz"
+grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
+tar -xzf "$archive"
+mkdir -p "$HOME/.local/bin"
+install -m 755 "${archive%.tar.gz}/potoo-linotte" "$HOME/.local/bin/potoo-linotte"
+export PATH="$HOME/.local/bin:$PATH"
+potoo-linotte bonjour.liv
+```
+
+On macOS, add the `export PATH="$HOME/.local/bin:$PATH"` line to `~/.zprofile` to keep the command available in future sessions.
+
+## Install from source
+
+Install Rust 1.93 or later, then install the CLI from the stable `main` branch:
+
+```sh
+cargo install --git https://github.com/diegopn/potoo-linotte-interpreter.git --branch main --locked --bin potoo-linotte
+```
+
+Alternatively, clone the repository and build or install the checked-out source:
+
+```sh
+git clone --branch main https://github.com/diegopn/potoo-linotte-interpreter.git
+cd potoo-linotte-interpreter
+cargo install --path . --locked --bin potoo-linotte
+```
+
+To run a book directly from a source checkout without installing the executable, use:
+
+```sh
+cargo run --locked --bin potoo-linotte -- bonjour.liv
+```
+
+Cargo places an installed executable in its configured binary directory. Ensure that directory is included in your `PATH` to invoke `potoo-linotte` from any folder.
 
 ## Use as a Rust library
 
@@ -206,28 +235,3 @@ The release is the compatibility target, not a claim of exhaustive equivalence. 
 - The Java reference's `hasard` operation uses `Math.random()` and exposes no language-level seed. The standalone CLI also exposes no seed and does not promise the same random sequence; an embedding `Host` can supply deterministic values for repeatable tests.
 - The interpreter rejects nested parsing, calls, imports, and values past a depth of 128. This is an explicit safety policy and may differ from the JVM's stack limit.
 - Graphics, audio, plugins, network access, and file behavior depend on the host and operating system.
-
-## Development
-
-Run these commands from the repository root:
-
-```sh
-cargo fmt --all -- --check
-cargo check --locked
-cargo test --locked
-```
-
-## Support
-
-If this interpreter is useful in your work, you can support its continued development:
-
-<p align="left">
-  <a href="https://github.com/sponsors/diegopn"><img alt="Become a sponsor" src="https://img.shields.io/badge/Become_a_sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white"></a>
-</p>
-
-## Project policies
-
-- [Code of conduct](CODE_OF_CONDUCT.md)
-- [Contributing](CONTRIBUTING.md)
-- [Security policy](SECURITY.md)
-- [GPL-3.0-or-later license](LICENSE)
