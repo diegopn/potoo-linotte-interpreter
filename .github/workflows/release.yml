@@ -88,7 +88,7 @@ jobs:
           tag="${GITHUB_REF_NAME}"
           cd release-assets
           sha256sum *.tar.gz *.zip > SHA256SUMS
-          notes="Patch release $tag for the Linotte 3.14 interpreter and standalone CLI. Native builds for Linux x86_64 GNU, Windows x86_64 MSVC, Intel macOS x86_64, and Apple silicon arm64 macOS. Each archive contains the CLI and LICENSE. The standalone runner provides terminal input/output, local book and file operations, random numbers, local calendar fields, and delays; graphics, audio, plugins, and network services require a host implementation. See README.md and REFERENCE-COVERAGE.md for compatibility boundaries; verify downloads with SHA256SUMS. GitHub source snapshots are separate from these binary packages."
+          notes="Release $tag for the Linotte 3.14 interpreter and standalone CLI. Native builds for Linux x86_64 GNU, Windows x86_64 MSVC, Intel macOS x86_64, and Apple silicon arm64 macOS. Each archive contains the CLI and LICENSE. The standalone runner provides terminal input/output, local book and file operations, random numbers, local calendar fields, and delays; graphics, audio, plugins, and network services require a host implementation. See README.md and REFERENCE-COVERAGE.md for compatibility boundaries; verify downloads with SHA256SUMS. GitHub source snapshots are separate from these binary packages."
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" *.tar.gz *.zip SHA256SUMS \
               --repo "$GITHUB_REPOSITORY" \

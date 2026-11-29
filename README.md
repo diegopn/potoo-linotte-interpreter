@@ -25,7 +25,7 @@ Linotte is an educational programming language written in French. This interpret
 
 ### Verified binary targets
 
-The v0.1.1 GitHub release provides native builds for these targets:
+The v0.2.0 GitHub release provides native builds for these targets:
 
 - Linux x86_64 GNU (`x86_64-unknown-linux-gnu`), as a `.tar.gz` archive
 - Windows x86_64 MSVC (`x86_64-pc-windows-msvc`), as a `.zip` archive containing `potoo-linotte.exe`
@@ -108,13 +108,13 @@ For a numeric actor, the runner repeats the input when it cannot parse the value
 
 ## Install a prebuilt runner
 
-The v0.1.1 release provides native CLI packages for Linux x86_64 GNU, Windows x86_64 MSVC, Intel macOS x86_64, and Apple silicon macOS arm64. Download the archive for your system and `SHA256SUMS` from the [latest release](https://github.com/diegopn/potoo-linotte-interpreter/releases/latest), then run the commands below from the folder containing both files. Each archive contains `potoo-linotte` (or `potoo-linotte.exe` on Windows) and the repository license. The package does not include a sample book; use your own `.liv` file or create the example shown above.
+The v0.2.0 release provides native CLI packages for Linux x86_64 GNU, Windows x86_64 MSVC, Intel macOS x86_64, and Apple silicon macOS arm64. Download the archive for your system and `SHA256SUMS` from the [latest release](https://github.com/diegopn/potoo-linotte-interpreter/releases/latest), then run the commands below from the folder containing both files. Each archive contains `potoo-linotte` (or `potoo-linotte.exe` on Windows) and the repository license. The package does not include a sample book; use your own `.liv` file or create the example shown above.
 
 ### Linux x86_64 GNU
 
 ```sh
 set -euo pipefail
-archive="potoo-linotte-interpreter-v0.1.1-x86_64-unknown-linux-gnu.tar.gz"
+archive="potoo-linotte-interpreter-v0.2.0-x86_64-unknown-linux-gnu.tar.gz"
 grep -F "  $archive" SHA256SUMS | sha256sum --check -
 tar -xzf "$archive"
 mkdir -p "$HOME/.local/bin"
@@ -128,7 +128,7 @@ To keep the command available in new Linux sessions, add the `export PATH="$HOME
 ### Windows x86_64 MSVC (PowerShell)
 
 ```powershell
-$archive = "potoo-linotte-interpreter-v0.1.1-x86_64-pc-windows-msvc.zip"
+$archive = "potoo-linotte-interpreter-v0.2.0-x86_64-pc-windows-msvc.zip"
 $line = Get-Content .\SHA256SUMS | Where-Object { $_.EndsWith("  $archive") } | Select-Object -First 1
 if (-not $line) { throw "No SHA256SUMS entry found for $archive" }
 $expected = ($line -split '\s+')[0]
@@ -137,17 +137,17 @@ if ($actual -ne $expected) { throw "SHA-256 mismatch for $archive" }
 $installDir = Join-Path $env:USERPROFILE ".local\bin"
 New-Item -ItemType Directory -Force $installDir | Out-Null
 Expand-Archive -LiteralPath $archive -DestinationPath $installDir
-$exe = Join-Path $installDir "potoo-linotte-interpreter-v0.1.1-x86_64-pc-windows-msvc\potoo-linotte.exe"
+$exe = Join-Path $installDir "potoo-linotte-interpreter-v0.2.0-x86_64-pc-windows-msvc\potoo-linotte.exe"
 & $exe .\bonjour.liv
 ```
 
-To run `potoo-linotte.exe` from any folder, add `$env:USERPROFILE\.local\bin\potoo-linotte-interpreter-v0.1.1-x86_64-pc-windows-msvc` to your user `Path` environment variable in Windows Settings.
+To run `potoo-linotte.exe` from any folder, add `$env:USERPROFILE\.local\bin\potoo-linotte-interpreter-v0.2.0-x86_64-pc-windows-msvc` to your user `Path` environment variable in Windows Settings.
 
 ### Intel macOS x86_64
 
 ```sh
 set -euo pipefail
-archive="potoo-linotte-interpreter-v0.1.1-x86_64-apple-darwin.tar.gz"
+archive="potoo-linotte-interpreter-v0.2.0-x86_64-apple-darwin.tar.gz"
 grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
 tar -xzf "$archive"
 mkdir -p "$HOME/.local/bin"
@@ -160,7 +160,7 @@ potoo-linotte bonjour.liv
 
 ```sh
 set -euo pipefail
-archive="potoo-linotte-interpreter-v0.1.1-aarch64-apple-darwin.tar.gz"
+archive="potoo-linotte-interpreter-v0.2.0-aarch64-apple-darwin.tar.gz"
 grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
 tar -xzf "$archive"
 mkdir -p "$HOME/.local/bin"
