@@ -71,25 +71,6 @@ cargo check --locked
 cargo test --locked --all-targets
 ```
 
-## License
-
-This project is licensed under [GPL-3.0-or-later](LICENSE).
-
-## Support
-
-If this interpreter is useful in your work, you can support its continued development:
-
-<p align="left">
-  <a href="https://github.com/sponsors/diegopn"><img alt="Become a sponsor" src="https://img.shields.io/badge/Become_a_sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white"></a>
-</p>
-
-## Project policies
-
-- [Code of conduct](CODE_OF_CONDUCT.md)
-- [Contributing](CONTRIBUTING.md)
-- [Security policy](SECURITY.md)
-- [GPL-3.0-or-later license](LICENSE)
-
 ## Standalone command-line runner
 
 ### Command-line usage
@@ -244,3 +225,29 @@ The release is the compatibility target, not a claim of exhaustive equivalence. 
 - The Java reference's `hasard` operation uses `Math.random()` and exposes no language-level seed. The standalone CLI also exposes no seed and does not promise the same random sequence; an embedding `Host` can supply deterministic values for repeatable tests.
 - The interpreter rejects nested parsing, calls, imports, and values past a depth of 128. This is an explicit safety policy and may differ from the JVM's stack limit.
 - Graphics, audio, plugins, network access, and file behavior depend on the host and operating system.
+
+## License
+
+This project is licensed under [GPL-3.0-or-later](LICENSE).
+
+## Support
+
+If this interpreter is useful in your work, you can support its continued development:
+
+<p align="left">
+  <a href="https://github.com/sponsors/diegopn"><img alt="Become a sponsor" src="https://img.shields.io/badge/Become_a_sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white"></a>
+</p>
+
+## Project policies
+
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security Policy](SECURITY.md)
+
+## DOI and citation
+
+No Figshare DOI is assigned for this project. Use the repository's [main branch](https://github.com/diegopn/potoo-linotte-interpreter/tree/main) as the source.
+
+Suggested reference (ABNT NBR 6023:2018):
+
+> NASCIMENTO, Diego Pereira do. *Linotte Interpreter*. 2026. Programa de computador. Disponível em: https://github.com/diegopn/potoo-linotte-interpreter/tree/main. Acesso em: 3 dez. 2026.
