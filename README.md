@@ -19,7 +19,16 @@
   <img alt="CLI" src="https://img.shields.io/badge/CLI-6A4C93?style=for-the-badge">
 </p>
 
-Originally developed as part of the Potoo IDE project, this interpreter is an independent Rust software package intended to be distributed separately from the IDE. It can be embedded as a library in other Rust projects or run as a standalone command-line tool on the verified targets listed below.
+Run French Linotte books against the pinned 3.14 reference in a CLI or Rust library.
+
+**Key features**
+
+- Interpret UTF-8 books using the selected release grammar, vocabulary, and actions.
+- Use numeric and text expressions, conversions, comparisons, and documented math.
+- Run structured actions, paragraphs, calls, returns, and imported books.
+- Check declared input/output transcripts through the explicit test-mode entry point.
+- Connect graphics, audio, network, and other environment services through Host.
+
 
 Linotte is an educational programming language written in French. This interpreter targets release 3.14 at revision [`0ab8043bd6676e443f279410910ab6a3e1d354e1`](https://github.com/cpc6128/LangageLinotte/tree/0ab8043bd6676e443f279410910ab6a3e1d354e1). The official project describes it as a pedagogical programming language; this interpreter does not claim support for every profile or feature configurable in the Atelier.
 
