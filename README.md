@@ -19,7 +19,16 @@
   <img alt="CLI" src="https://img.shields.io/badge/CLI-6A4C93?style=for-the-badge">
 </p>
 
-Originally developed as part of the Potoo IDE project, this interpreter is an independent Rust software package intended to be distributed separately from the IDE. It can be embedded as a library in other Rust projects or run as a standalone command-line tool on the verified targets listed below.
+Run French Linotte books against the pinned 3.14 reference in a CLI or Rust library.
+
+**Key features**
+
+- Interpret UTF-8 books using the selected release grammar, vocabulary, and actions.
+- Use numeric and text expressions, conversions, comparisons, and documented math.
+- Run structured actions, paragraphs, calls, returns, and imported books.
+- Check declared input/output transcripts through the explicit test-mode entry point.
+- Connect graphics, audio, network, and other environment services through Host.
+
 
 Linotte is an educational programming language written in French. This interpreter targets release 3.14 at revision [`0ab8043bd6676e443f279410910ab6a3e1d354e1`](https://github.com/cpc6128/LangageLinotte/tree/0ab8043bd6676e443f279410910ab6a3e1d354e1). The official project describes it as a pedagogical programming language; this interpreter does not claim support for every profile or feature configurable in the Atelier.
 
@@ -61,25 +70,6 @@ cargo fmt --all -- --check
 cargo check --locked
 cargo test --locked --all-targets
 ```
-
-## License
-
-This project is licensed under [GPL-3.0-or-later](LICENSE).
-
-## Support
-
-If this interpreter is useful in your work, you can support its continued development:
-
-<p align="left">
-  <a href="https://github.com/sponsors/diegopn"><img alt="Become a sponsor" src="https://img.shields.io/badge/Become_a_sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white"></a>
-</p>
-
-## Project policies
-
-- [Code of conduct](CODE_OF_CONDUCT.md)
-- [Contributing](CONTRIBUTING.md)
-- [Security policy](SECURITY.md)
-- [GPL-3.0-or-later license](LICENSE)
 
 ## Standalone command-line runner
 
@@ -235,3 +225,29 @@ The release is the compatibility target, not a claim of exhaustive equivalence. 
 - The Java reference's `hasard` operation uses `Math.random()` and exposes no language-level seed. The standalone CLI also exposes no seed and does not promise the same random sequence; an embedding `Host` can supply deterministic values for repeatable tests.
 - The interpreter rejects nested parsing, calls, imports, and values past a depth of 128. This is an explicit safety policy and may differ from the JVM's stack limit.
 - Graphics, audio, plugins, network access, and file behavior depend on the host and operating system.
+
+## License
+
+This project is licensed under [GPL-3.0-or-later](LICENSE).
+
+## Support
+
+If this interpreter is useful in your work, you can support its continued development:
+
+<p align="left">
+  <a href="https://github.com/sponsors/diegopn"><img alt="Become a sponsor" src="https://img.shields.io/badge/Become_a_sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white"></a>
+</p>
+
+## Project policies
+
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security Policy](SECURITY.md)
+
+## DOI and citation
+
+No Figshare DOI is assigned for this project. Use the repository's [main branch](https://github.com/diegopn/potoo-linotte-interpreter/tree/main) as the source.
+
+Suggested reference (ABNT NBR 6023:2018):
+
+> NASCIMENTO, Diego Pereira do. *Linotte Interpreter*. 2026. Programa de computador. Disponível em: https://github.com/diegopn/potoo-linotte-interpreter/tree/main. Acesso em: 3 dez. 2026.
