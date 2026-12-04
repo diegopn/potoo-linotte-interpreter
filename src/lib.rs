@@ -2,18 +2,13 @@
 
 //! French-language Linotte execution with injectable platform services.
 
-mod actors;
-mod atelier;
-mod commands;
-mod dispatch;
-mod eval;
-mod files;
 mod host;
-mod lexer;
-mod number;
-mod parser;
 mod runtime;
-mod text;
+mod syntax;
+
+pub(crate) use host::{atelier, dispatch, files};
+pub(crate) use runtime::{actors, eval, number, text};
+pub(crate) use syntax::{lexer, parser};
 
 use std::fmt;
 use std::io::{self, Write};
