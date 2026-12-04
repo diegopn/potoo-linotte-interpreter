@@ -145,22 +145,49 @@ impl Runtime {
 }
 
 fn parameters(function: &parser::Function) -> Vec<String> {
+    let mut parameters = Vec::new();
+    for_each_parameter(function, |name| parameters.push(name.to_owned()));
+    parameters
+}
+
+fn for_each_parameter(function: &parser::Function, mut visit: impl FnMut(&str)) {
     if !function.parameters.is_empty() {
-        return function.parameters.clone();
+        for name in &function.parameters {
+            visit(name);
+        }
+        return;
     }
-    function
-        .body
-        .iter()
-        .filter_map(|s| match s {
-            Statement::Declare {
-                input: true,
-                actors,
-                ..
-            } => Some(actors.clone()),
-            _ => None,
-        })
-        .flatten()
-        .collect()
+    for statement in &function.body {
+        if let Statement::Declare {
+            input: true,
+            actors,
+            ..
+        } = statement
+        {
+            for name in actors {
+                visit(name);
+            }
+        }
+    }
+}
+
+fn parameter_frame(function: &parser::Function, args: Vec<Place>) -> Option<Scope> {
+    let argument_count = args.len();
+    let capacity = if function.parameters.is_empty() {
+        argument_count.min(function.body.len())
+    } else {
+        function.parameters.len()
+    };
+    let mut arguments = args.into_iter();
+    let mut frame = Scope::with_capacity(capacity);
+    let mut count = 0;
+    for_each_parameter(function, |name| {
+        count += 1;
+        if let Some(argument) = arguments.next() {
+            frame.insert(name.to_owned(), argument);
+        }
+    });
+    (count == argument_count).then_some(frame)
 }
 
 impl Runtime {
@@ -597,11 +624,8 @@ impl Runtime {
             .iter()
             .find(|f| f.name == name)
             .ok_or_else(|| pos.error(format!("fonction « {name} » inconnue")))?;
-        let parameters = parameters(function);
-        if parameters.len() != args.len() {
-            return Err(pos.error("nombre de paramètres incorrect"));
-        }
-        let mut frame: Scope = parameters.into_iter().zip(args).collect();
+        let mut frame = parameter_frame(function, args)
+            .ok_or_else(|| pos.error("nombre de paramètres incorrect"))?;
         if let Some(obj) = receiver {
             frame.insert("moi".into(), obj);
         }

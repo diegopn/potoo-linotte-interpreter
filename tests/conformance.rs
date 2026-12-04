@@ -49,6 +49,30 @@ fn official_314_paragraph_actor_parameters_example() {
 }
 
 #[test]
+fn named_function_rejects_a_wrong_argument_count() {
+    let source = "affiche somme(1)\nsomme : a, b\n    retourne a + b";
+    let diagnostic = execute(source, &mut Vec::new()).unwrap_err();
+
+    assert!(
+        diagnostic
+            .message
+            .contains("nombre de paramètres incorrect")
+    );
+}
+
+#[test]
+fn paragraph_actor_function_rejects_a_wrong_argument_count() {
+    let source = "affiche somme(1,2,3)\nsomme :\n    * a est un nombre\n    * b est un nombre\n    retourne a + b";
+    let diagnostic = execute(source, &mut Vec::new()).unwrap_err();
+
+    assert!(
+        diagnostic
+            .message
+            .contains("nombre de paramètres incorrect")
+    );
+}
+
+#[test]
 fn official_314_simple_add_and_subtract_example() {
     assert_book(
         "a est un nombre valant 10\na += 13\na -= 3\naffiche a",
