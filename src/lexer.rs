@@ -37,6 +37,10 @@ pub(crate) fn tokenize(source: &str) -> Result<Vec<Token<'_>>, Diagnostic> {
                 lexer.advance();
                 Kind::EndLine
             }
+            ' ' | '\t' => {
+                lexer.skip_horizontal_whitespace();
+                continue;
+            }
             ch if ch.is_whitespace() => {
                 lexer.advance();
                 continue;
@@ -123,6 +127,16 @@ struct Lexer<'a> {
 }
 
 impl<'a> Lexer<'a> {
+    fn skip_horizontal_whitespace(&mut self) {
+        let skipped = self
+            .rest
+            .bytes()
+            .take_while(|byte| matches!(byte, b' ' | b'\t'))
+            .count();
+        self.rest = &self.rest[skipped..];
+        self.position.column += skipped;
+    }
+
     fn peek(&self) -> Option<char> {
         self.rest.chars().next()
     }
