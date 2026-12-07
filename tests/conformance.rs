@@ -25,6 +25,14 @@ fn official_314_named_function_parameters_example() {
 }
 
 #[test]
+fn duplicate_function_names_keep_the_first_definition() {
+    assert_book(
+        "affiche valeur()\nvaleur :\n    retourne 1\nvaleur :\n    retourne 2",
+        "1\n",
+    );
+}
+
+#[test]
 fn paragraph_actor_alias_rejects_a_value_of_the_wrong_role() {
     let source = "control :\n    *age est un nombre\n    retourne age\ntexte est un texte valant \"Jade\"\naffiche control(texte)";
     let diagnostic = execute(source, &mut Vec::new()).unwrap_err();
@@ -184,6 +192,14 @@ fn text_iteration_uses_utf16_code_units() {
     assert_book(
         "texte est un texte valant \"😀\"\npour chaque texte\n    affiche ascii(joker)\nferme",
         "55357\n56832\n",
+    );
+}
+
+#[test]
+fn text_iteration_refreshes_cached_units_after_mutation() {
+    assert_book(
+        "texte est un texte valant \"abc\"\npour chaque texte\n    affiche joker\n    texte prend \"x\"\nferme",
+        "a\n",
     );
 }
 

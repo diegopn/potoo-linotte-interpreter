@@ -1,14 +1,14 @@
 use crate::EventArgument;
 pub(crate) use crate::Selector as Key;
 pub(crate) use crate::actors::Place;
-use crate::actors::convert;
+use crate::actors::{EachItem, TextIterationCache, convert};
 use crate::dispatch::Proxy;
 use crate::files::File;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
-use bigdecimal::{ToPrimitive, Zero};
+use bigdecimal::Zero;
 
 use crate::parser::{
     self, Body, Condition, Expr, Initial, Instruction, Loop, Program, Role, Statement,
@@ -61,6 +61,7 @@ pub(crate) struct Runtime {
     pending: VecDeque<(String, JoinHandle<Outcome<()>>)>,
     imports: HashMap<(String, String), ImportedBook>,
     loading: Vec<String>,
+    output_buffer: String,
 }
 
 pub(crate) fn run(book: &str, program: Program, host: &mut dyn Host) -> Outcome<()> {
@@ -68,6 +69,7 @@ pub(crate) fn run(book: &str, program: Program, host: &mut dyn Host) -> Outcome<
 }
 
 fn run_book(book: &str, program: Program, host: Proxy) -> Outcome<()> {
+    let events = host.poll_events();
     let mut rt = Runtime {
         book: book.to_owned(),
         title: default_title(book),
@@ -82,18 +84,28 @@ fn run_book(book: &str, program: Program, host: Proxy) -> Outcome<()> {
         precision: None,
         radians: false,
         indirection: 0,
-        events: true,
+        events,
         lambdas: vec![HashMap::new()],
         pending: VecDeque::new(),
         imports: HashMap::new(),
         loading: Vec::new(),
+        output_buffer: String::with_capacity(128),
     };
     let result = rt.start();
-    if result.is_err() || rt.stopped {
+    let flush_before_join = rt.host.flush().map_err(output_error);
+    if result.is_err() || flush_before_join.is_err() || rt.stopped {
         rt.host.cancel();
     }
     let joined = rt.observe(None);
-    result.and(joined)
+    let flush_after_join = rt.host.flush().map_err(output_error);
+    result
+        .and(flush_before_join)
+        .and(joined)
+        .and(flush_after_join)
+}
+
+fn output_error(error: std::io::Error) -> Diagnostic {
+    Position { line: 1, column: 1 }.error(error.to_string())
 }
 
 impl Runtime {
@@ -299,10 +311,19 @@ impl Runtime {
                     self.print(item, pos)?;
                 }
             }
-            value => self
-                .host
-                .write(format!("{value}\n").as_bytes())
-                .map_err(|e| pos.error(e.to_string()))?,
+            value => {
+                self.output_buffer.clear();
+                std::fmt::Write::write_fmt(&mut self.output_buffer, format_args!("{value}\n"))
+                    .expect("writing into a string cannot fail");
+                let result = self
+                    .host
+                    .write(self.output_buffer.as_bytes())
+                    .map_err(|e| pos.error(e.to_string()));
+                if self.output_buffer.capacity() > 64 * 1024 {
+                    self.output_buffer = String::new();
+                }
+                result?;
+            }
         }
         Ok(())
     }
@@ -552,7 +573,7 @@ impl Runtime {
             return Err(pos.error("nom attendu"));
         };
         let target = self.target(dest, pos)?;
-        if self.program.functions.iter().any(|f| f.name == *name) {
+        if self.program.function(name).is_some() {
             target.add_method(name.clone(), pos)?;
         } else {
             let mut value = target.read(pos)?;
@@ -618,11 +639,9 @@ impl Runtime {
             self.scopes.pop();
             return result.map(|v| Flow::Return(Some(v)));
         }
-        let program = self.program.clone();
+        let program = Arc::clone(&self.program);
         let function = program
-            .functions
-            .iter()
-            .find(|f| f.name == name)
+            .function(name)
             .ok_or_else(|| pos.error(format!("fonction « {name} » inconnue")))?;
         let mut frame = parameter_frame(function, args)
             .ok_or_else(|| pos.error("nombre de paramètres incorrect"))?;
@@ -660,7 +679,7 @@ impl Runtime {
     }
 
     fn spawn(&mut self, name: &str, args: &[Expr], pos: Position) -> Outcome<()> {
-        if !self.program.functions.iter().any(|f| f.name == name) {
+        if self.program.function(name).is_none() {
             return Err(pos.error(format!("fonction « {name} » inconnue")));
         }
         let args = self.arguments(args)?;
@@ -683,6 +702,7 @@ impl Runtime {
             pending: VecDeque::new(),
             imports: self.imports.clone(),
             loading: self.loading.clone(),
+            output_buffer: String::with_capacity(128),
         };
         let function = name.to_owned();
         let handle = std::thread::Builder::new()
@@ -1073,32 +1093,19 @@ impl Runtime {
             } => {
                 let source = self.operand(source)?.as_place(*position)?;
                 let mut i = 0usize;
+                let mut text_cache = TextIterationCache::default();
                 loop {
                     self.host
                         .checkpoint()
                         .map_err(|e| pos.error(e.to_string()))?;
-                    let item = match source.read(pos)? {
-                        Value::Casier(items) if i < items.len() => source
-                            .clone()
-                            .child(Key::Index(i))
-                            .detached_path(pos)?
-                            .bind("", &self.host, None, pos)?,
-                        Value::Number(n) if n.to_usize().is_some_and(|count| i < count) => {
-                            Place::new(Value::Number((i as u64).into()), Role::Number)
+                    let Some(item) = source.each_item(i, &mut text_cache, pos)? else {
+                        break;
+                    };
+                    let item = match item {
+                        EachItem::Casier(item) => {
+                            item.detached_path(pos)?.bind("", &self.host, None, pos)?
                         }
-                        value @ (Value::Text(_) | Value::TextUnits(_)) => {
-                            let units = value.utf16_units().unwrap();
-                            match units.get(i) {
-                                Some(unit) => {
-                                    Place::new(Value::from_utf16_units(vec![*unit]), Role::Text)
-                                }
-                                None => break,
-                            }
-                        }
-                        Value::Species { .. } => {
-                            return Err(pos.error("casier, texte ou nombre attendu"));
-                        }
-                        _ => break,
+                        EachItem::Value(item) => item,
                     };
                     *self.jokers.last_mut().unwrap() = item.clone();
                     if let Some(expr) = actor {

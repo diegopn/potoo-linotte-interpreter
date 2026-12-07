@@ -176,6 +176,18 @@ pub fn execute(source: &str, output: &mut impl Write) -> Result<(), Diagnostic> 
         fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
             self.0.write_all(bytes)
         }
+
+        fn needs_event_polling(&self) -> bool {
+            false
+        }
+
+        fn needs_checkpoint_polling(&self) -> bool {
+            false
+        }
+
+        fn tracks_actor_changes(&self) -> bool {
+            false
+        }
     }
     execute_with_host("", source, &mut Writer(output))
 }

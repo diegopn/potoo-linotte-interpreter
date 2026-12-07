@@ -11,6 +11,9 @@ description = "A Rust interpreter for the educational Linotte programming langua
 [dependencies]
 bigdecimal = "0.4.11"
 
+[profile.release]
+strip = "symbols"
+
 [lib]
 path = "src/lib.rs"
 
