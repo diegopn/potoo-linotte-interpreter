@@ -132,6 +132,18 @@ impl Host for TestHost<'_> {
     fn checkpoint(&mut self) -> io::Result<()> {
         self.host.checkpoint()
     }
+
+    fn needs_event_polling(&self) -> bool {
+        self.host.needs_event_polling()
+    }
+
+    fn needs_checkpoint_polling(&self) -> bool {
+        self.host.needs_checkpoint_polling()
+    }
+
+    fn tracks_actor_changes(&self) -> bool {
+        self.host.tracks_actor_changes()
+    }
 }
 
 pub(crate) fn no_tests() -> Diagnostic {

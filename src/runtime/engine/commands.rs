@@ -1,6 +1,6 @@
+use super::{Outcome, Place, Runtime};
 use crate::eval::{index_of, order};
 use crate::parser::{self, Expr, Instruction};
-use crate::runtime::{Outcome, Place, Runtime};
 use crate::{Host, Position, Resource, Value};
 use bigdecimal::ToPrimitive;
 

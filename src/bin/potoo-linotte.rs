@@ -10,18 +10,33 @@ use std::process::ExitCode;
 
 use potoo_linotte_interpreter::{BigDecimal, Host, Request, Resource, Value, execute_with_host};
 
-struct Console;
+struct Console {
+    output: io::BufWriter<io::Stdout>,
+}
+
+impl Console {
+    fn new() -> Self {
+        Self {
+            output: io::BufWriter::new(io::stdout()),
+        }
+    }
+
+    fn flush_output(&mut self) -> io::Result<()> {
+        self.output.flush()
+    }
+}
 
 impl Host for Console {
     fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
-        io::stdout().lock().write_all(bytes)
+        self.output.write_all(bytes)
     }
 
     fn read(&mut self, _actor: &str, current: &Value) -> io::Result<Option<String>> {
         loop {
+            self.flush_output()?;
             if io::stdin().is_terminal() {
                 self.write(b">")?;
-                io::stdout().flush()?;
+                self.flush_output()?;
             }
             let mut raw = String::new();
             if io::stdin().read_line(&mut raw)? == 0 {
@@ -87,6 +102,18 @@ impl Host for Console {
             )),
         }
     }
+
+    fn needs_event_polling(&self) -> bool {
+        false
+    }
+
+    fn needs_checkpoint_polling(&self) -> bool {
+        false
+    }
+
+    fn tracks_actor_changes(&self) -> bool {
+        false
+    }
 }
 
 fn local_clock(field: &str) -> io::Result<i32> {
@@ -138,7 +165,14 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if let Err(error) = execute_with_host(&path.to_string_lossy(), &source, &mut Console) {
+    let mut console = Console::new();
+    let result = execute_with_host(&path.to_string_lossy(), &source, &mut console);
+    let flush_result = console.flush_output();
+    if let Err(error) = result {
+        eprintln!("{}:{error}", path.display());
+        return ExitCode::FAILURE;
+    }
+    if let Err(error) = flush_result {
         eprintln!("{}:{error}", path.display());
         return ExitCode::FAILURE;
     }

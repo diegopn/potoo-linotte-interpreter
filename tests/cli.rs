@@ -1,7 +1,11 @@
 use std::fs;
-use std::io::Write;
+use std::io::{BufRead, Read, Write};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    mpsc,
+};
+use std::time::Duration;
 
 static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
@@ -74,6 +78,65 @@ fn cli_reads_piped_input_for_demande() {
         "Quel est ton prénom ?\nBonjour Jade\n".as_bytes()
     );
     assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn cli_flushes_program_output_before_waiting_for_piped_input() {
+    let directory = ProgramDirectory::new();
+    let path = directory.write(
+        "prénom est un texte\naffiche \"ready\"\ndemande prénom\naffiche \"Bonjour \" + prénom",
+    );
+    let mut child = Command::new(CLI)
+        .arg(&path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let (sender, receiver) = mpsc::sync_channel(1);
+    let reader = std::thread::spawn(move || {
+        let mut stdout = std::io::BufReader::new(stdout);
+        let mut first_line = String::new();
+        stdout.read_line(&mut first_line).unwrap();
+        let _ = sender.send(first_line);
+        let mut rest = Vec::new();
+        stdout.read_to_end(&mut rest).unwrap();
+        rest
+    });
+
+    let first_line = match receiver.recv_timeout(Duration::from_secs(5)) {
+        Ok(line) => line,
+        Err(error) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("program output was not flushed before input: {error}");
+        }
+    };
+    assert_eq!(first_line, "ready\n");
+    child.stdin.take().unwrap().write_all(b"Jade\n").unwrap();
+    let output = child.wait_with_output().unwrap();
+    let remaining_output = reader.join().unwrap();
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(remaining_output, "Bonjour Jade\n".as_bytes());
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn cli_flushes_output_before_reporting_a_runtime_error() {
+    let directory = ProgramDirectory::new();
+    let path = directory.write("affiche \"before\"\naffiche acteur_inconnu");
+
+    let output = Command::new(CLI).arg(&path).output().unwrap();
+
+    assert!(!output.status.success());
+    assert_eq!(output.stdout, b"before\n");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("acteur_inconnu"));
 }
 
 #[test]

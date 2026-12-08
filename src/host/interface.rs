@@ -143,6 +143,11 @@ pub trait Host {
         Ok(None)
     }
 
+    /// Whether the runtime should poll `event` before each instruction and at book end.
+    fn needs_event_polling(&self) -> bool {
+        true
+    }
+
     /// Receives the book transcript declarations. True marks input and false marks expected output.
     fn transcript(&mut self, _book: &str, _entries: &[(bool, String)]) -> io::Result<()> {
         Ok(())
@@ -156,6 +161,16 @@ pub trait Host {
     /// Checks whether the host wishes to continue before the next instruction.
     fn checkpoint(&mut self) -> io::Result<()> {
         Ok(())
+    }
+
+    /// Whether the runtime should call `checkpoint` before each instruction and loop iteration.
+    fn needs_checkpoint_polling(&self) -> bool {
+        true
+    }
+
+    /// Whether actor creation, mutation, and removal should be reported to the host.
+    fn tracks_actor_changes(&self) -> bool {
+        true
     }
 }
 

@@ -1,14 +1,20 @@
-use crate::EventArgument;
+mod calls;
+mod commands;
+mod events;
+mod imports;
+mod lifecycle;
+use lifecycle::run_book;
+
 pub(crate) use crate::Selector as Key;
 pub(crate) use crate::actors::Place;
-use crate::actors::convert;
+use crate::actors::{EachItem, TextIterationCache, convert};
 use crate::dispatch::Proxy;
 use crate::files::File;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
-use bigdecimal::{ToPrimitive, Zero};
+use bigdecimal::Zero;
 
 use crate::parser::{
     self, Body, Condition, Expr, Initial, Instruction, Loop, Program, Role, Statement,
@@ -25,13 +31,6 @@ struct ImportedBook {
     program: Arc<Program>,
     globals: Scope,
     templates: Scope,
-}
-
-fn default_title(source: &str) -> String {
-    std::path::Path::new(source)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "Livre sans nom".into())
 }
 
 pub(crate) enum Flow {
@@ -61,170 +60,60 @@ pub(crate) struct Runtime {
     pending: VecDeque<(String, JoinHandle<Outcome<()>>)>,
     imports: HashMap<(String, String), ImportedBook>,
     loading: Vec<String>,
+    output_buffer: String,
 }
 
 pub(crate) fn run(book: &str, program: Program, host: &mut dyn Host) -> Outcome<()> {
     crate::dispatch::serve(host, move |host| run_book(book, program, host))
 }
 
-fn run_book(book: &str, program: Program, host: Proxy) -> Outcome<()> {
-    let mut rt = Runtime {
-        book: book.to_owned(),
-        title: default_title(book),
-        program: Arc::new(program),
-        host,
-        scopes: vec![Scope::new()],
-        templates: Scope::new(),
-        jokers: Vec::new(),
-        created: None,
-        calls: 0,
-        stopped: false,
-        precision: None,
-        radians: false,
-        indirection: 0,
-        events: true,
-        lambdas: vec![HashMap::new()],
-        pending: VecDeque::new(),
-        imports: HashMap::new(),
-        loading: Vec::new(),
-    };
-    let result = rt.start();
-    if result.is_err() || rt.stopped {
-        rt.host.cancel();
-    }
-    let joined = rt.observe(None);
-    result.and(joined)
-}
-
-impl Runtime {
-    fn start(&mut self) -> Outcome<()> {
-        self.initialize()?;
-        let program = Arc::clone(&self.program);
-        let pos = Position { line: 1, column: 1 };
-        if program
-            .main
-            .iter()
-            .all(|s| matches!(s, Statement::Declare { .. }))
-            && let Some(first) = program.functions.first()
-        {
-            self.execute(&program.main)?;
-            let mut args = Vec::new();
-            let params = parameters(first);
-            for name in &params {
-                self.host
-                    .prompt(format!("Quelle est la valeur de l'acteur '{name}' ?\n").as_bytes())
-                    .map_err(|e| first.position.error(e.to_string()))?;
-                let raw = self
-                    .host
-                    .read(name, &Value::Text(String::new()))
-                    .map_err(|e| first.position.error(e.to_string()))?
-                    .unwrap_or_default();
-                let value = crate::number::parse_number(&raw, first.position)
-                    .map(Value::Number)
-                    .unwrap_or(Value::Text(raw));
-                args.push(Place::literal(value));
-            }
-            let flow = self.invoke_once(&first.name, args, None, first.position, &params)?;
-            if let Some(result) = self.finish_call(flow)? {
-                self.print(&result, first.position)?;
-            }
-        } else {
-            match self.execute(&program.main)? {
-                Flow::Return(Some(value)) => self.print(&value, pos)?,
-                Flow::Jump(name, p) => {
-                    self.call(&name, vec![], p)?;
-                }
-                Flow::Break(p) => return Err(p.error("aucune boucle à interrompre")),
-                _ => {}
-            }
-        }
-        self.observe(None)?;
-        while self.process_event(true, pos)? {}
-        Ok(())
-    }
-}
-
 fn parameters(function: &parser::Function) -> Vec<String> {
+    let mut parameters = Vec::new();
+    for_each_parameter(function, |name| parameters.push(name.to_owned()));
+    parameters
+}
+
+fn for_each_parameter(function: &parser::Function, mut visit: impl FnMut(&str)) {
     if !function.parameters.is_empty() {
-        return function.parameters.clone();
+        for name in &function.parameters {
+            visit(name);
+        }
+        return;
     }
-    function
-        .body
-        .iter()
-        .filter_map(|s| match s {
-            Statement::Declare {
-                input: true,
-                actors,
-                ..
-            } => Some(actors.clone()),
-            _ => None,
-        })
-        .flatten()
-        .collect()
+    for statement in &function.body {
+        if let Statement::Declare {
+            input: true,
+            actors,
+            ..
+        } = statement
+        {
+            for name in actors {
+                visit(name);
+            }
+        }
+    }
+}
+
+fn parameter_frame(function: &parser::Function, args: Vec<Place>) -> Option<Scope> {
+    let argument_count = args.len();
+    let capacity = if function.parameters.is_empty() {
+        argument_count.min(function.body.len())
+    } else {
+        function.parameters.len()
+    };
+    let mut arguments = args.into_iter();
+    let mut frame = Scope::with_capacity(capacity);
+    let mut count = 0;
+    for_each_parameter(function, |name| {
+        count += 1;
+        if let Some(argument) = arguments.next() {
+            frame.insert(name.to_owned(), argument);
+        }
+    });
+    (count == argument_count).then_some(frame)
 }
 
 impl Runtime {
-    fn initialize(&mut self) -> Outcome<()> {
-        let program = self.program.clone();
-        if !program.transcript.is_empty() {
-            self.host
-                .transcript(&self.book, &program.transcript)
-                .map_err(|e| Position { line: 1, column: 1 }.error(e.to_string()))?;
-        }
-        for (alias, path, pos) in &program.imports {
-            let id = (self.book.clone(), alias.clone());
-            if self.imports.contains_key(&id) {
-                return Err(pos.error(format!("livre « {alias} » déjà déclaré")));
-            }
-            let (book, source) = self
-                .host
-                .load(&self.book, path)
-                .map_err(|e| pos.error(e.to_string()))?;
-            if self.loading.contains(&book) || book == self.book {
-                return Err(pos.error("référence circulaire entre livres"));
-            }
-            pos.check_depth(self.loading.len())?;
-            let imported = Arc::new(parser::parse(&source)?);
-            self.loading.push(self.book.clone());
-            let saved_book = std::mem::replace(&mut self.book, book.clone());
-            let saved_title = std::mem::replace(&mut self.title, default_title(&book));
-            let saved_program = std::mem::replace(&mut self.program, imported.clone());
-            let saved_scopes = std::mem::replace(&mut self.scopes, vec![Scope::new()]);
-            let saved_templates = std::mem::take(&mut self.templates);
-            let result = self.initialize().and_then(|_| {
-                for statement in &imported.main {
-                    if let Statement::Command(op, args, p) = statement
-                        && op == "nomme"
-                    {
-                        self.command(op, args, *p)?;
-                    }
-                }
-                Ok(())
-            });
-            let globals = std::mem::replace(&mut self.scopes, saved_scopes).remove(0);
-            let templates = std::mem::replace(&mut self.templates, saved_templates);
-            self.book = saved_book;
-            let title = std::mem::replace(&mut self.title, saved_title);
-            self.program = saved_program;
-            self.loading.pop();
-            result?;
-            self.imports.insert(
-                id,
-                ImportedBook {
-                    source: book,
-                    title,
-                    program: imported,
-                    globals,
-                    templates,
-                },
-            );
-        }
-        self.execute(&program.templates)?;
-        self.templates = std::mem::take(&mut self.scopes[0]);
-        self.execute(&program.global)?;
-        Ok(())
-    }
-
     pub fn find(&self, name: &str) -> Option<Place> {
         self.scopes
             .iter()
@@ -272,10 +161,19 @@ impl Runtime {
                     self.print(item, pos)?;
                 }
             }
-            value => self
-                .host
-                .write(format!("{value}\n").as_bytes())
-                .map_err(|e| pos.error(e.to_string()))?,
+            value => {
+                self.output_buffer.clear();
+                std::fmt::Write::write_fmt(&mut self.output_buffer, format_args!("{value}\n"))
+                    .expect("writing into a string cannot fail");
+                let result = self
+                    .host
+                    .write(self.output_buffer.as_bytes())
+                    .map_err(|e| pos.error(e.to_string()));
+                if self.output_buffer.capacity() > 64 * 1024 {
+                    self.output_buffer = String::new();
+                }
+                result?;
+            }
         }
         Ok(())
     }
@@ -452,306 +350,6 @@ impl Runtime {
             place.write(value, pos)?;
         }
         Ok(())
-    }
-
-    pub fn call(&mut self, name: &str, args: Vec<Place>, pos: Position) -> Outcome<Option<Value>> {
-        self.invoke(name, args, None, pos)
-    }
-
-    pub fn method(
-        &mut self,
-        receiver: Place,
-        name: &str,
-        args: Vec<Place>,
-        pos: Position,
-    ) -> Outcome<Option<Value>> {
-        let attached = receiver.has_method(name, pos)?;
-        let mut declared = false;
-        if let Value::Species { name: kind, .. } = receiver.read(pos)? {
-            let mut current = Some(kind.as_str());
-            let mut remaining = self.program.species.len() + 1;
-            while let Some(kind) = current {
-                if remaining == 0 {
-                    return Err(pos.error("cycle d’héritage"));
-                }
-                remaining -= 1;
-                if self
-                    .program
-                    .methods
-                    .iter()
-                    .any(|(species, methods)| species == kind && methods.iter().any(|m| m == name))
-                {
-                    declared = true;
-                    break;
-                }
-                current = self
-                    .program
-                    .species
-                    .iter()
-                    .find(|s| s.name == kind)
-                    .and_then(|s| s.parent.as_deref());
-            }
-        }
-        if !attached && !declared {
-            let operands: Vec<_> = std::iter::once(receiver).chain(args).collect();
-            let values = operands
-                .iter()
-                .map(|p| p.read(pos))
-                .collect::<Outcome<Vec<_>>>()?;
-            if let Some(value) = self.internal_method(name, &values, pos)? {
-                return Ok(Some(value));
-            }
-            let actors = operands.iter().map(Place::reference).collect::<Vec<_>>();
-            let result = self
-                .host
-                .method(name, &values, &actors)
-                .map_err(|e| pos.error(e.to_string()))?;
-            for (index, value) in result.updates {
-                operands
-                    .get(index)
-                    .ok_or_else(|| pos.error("indice de paramètre du service invalide"))?
-                    .write(value, pos)?;
-            }
-            return Ok(result.value);
-        }
-        self.invoke(name, args, Some(receiver), pos)
-    }
-
-    pub fn attach(&mut self, args: &[Expr], pos: Position) -> Outcome<()> {
-        let [method, dest] = args else {
-            return Err(pos.error("deux paramètres attendus"));
-        };
-        let [Instruction::Actor(name, _)] = method.as_slice() else {
-            return Err(pos.error("nom attendu"));
-        };
-        let target = self.target(dest, pos)?;
-        if self.program.functions.iter().any(|f| f.name == *name) {
-            target.add_method(name.clone(), pos)?;
-        } else {
-            let mut value = target.read(pos)?;
-            let Value::Species { attributes, .. } = &mut value else {
-                return Err(pos.error("espèce attendue"));
-            };
-            let attr = self.eval(method)?;
-            if let Some(slot) = attributes.iter_mut().find(|(key, _)| key == name) {
-                slot.1 = attr;
-            } else {
-                attributes.push((name.clone(), attr));
-            }
-            target.write(value, pos)?;
-        }
-        Ok(())
-    }
-
-    fn invoke(
-        &mut self,
-        name: &str,
-        args: Vec<Place>,
-        receiver: Option<Place>,
-        pos: Position,
-    ) -> Outcome<Option<Value>> {
-        let flow = self.invoke_once(name, args, receiver, pos, &[])?;
-        self.finish_call(flow)
-    }
-
-    fn finish_call(&mut self, mut flow: Flow) -> Outcome<Option<Value>> {
-        while let Flow::Jump(name, p) = flow {
-            flow = self.invoke_once(&name, vec![], None, p, &[])?;
-        }
-        match flow {
-            Flow::Return(v) => Ok(v),
-            Flow::Break(p) => Err(p.error("aucune boucle à interrompre")),
-            _ => Ok(None),
-        }
-    }
-
-    fn invoke_once(
-        &mut self,
-        name: &str,
-        args: Vec<Place>,
-        receiver: Option<Place>,
-        pos: Position,
-        prompted: &[String],
-    ) -> Outcome<Flow> {
-        pos.check_depth(self.calls)?;
-        if let Some((params, expr)) = self
-            .lambdas
-            .iter()
-            .rev()
-            .find_map(|scope| scope.get(name))
-            .cloned()
-        {
-            if params.len() != args.len() {
-                return Err(pos.error("nombre de paramètres incorrect"));
-            }
-            self.scopes.push(params.into_iter().zip(args).collect());
-            self.calls += 1;
-            let result = self.eval(&expr);
-            self.calls -= 1;
-            self.scopes.pop();
-            return result.map(|v| Flow::Return(Some(v)));
-        }
-        let program = self.program.clone();
-        let function = program
-            .functions
-            .iter()
-            .find(|f| f.name == name)
-            .ok_or_else(|| pos.error(format!("fonction « {name} » inconnue")))?;
-        let parameters = parameters(function);
-        if parameters.len() != args.len() {
-            return Err(pos.error("nombre de paramètres incorrect"));
-        }
-        let mut frame: Scope = parameters.into_iter().zip(args).collect();
-        if let Some(obj) = receiver {
-            frame.insert("moi".into(), obj);
-        }
-        let caller = self.scopes.split_off(1);
-        self.scopes.push(frame);
-        self.lambdas.push(HashMap::new());
-        self.calls += 1;
-        let result = self.execute_statements(&function.body, prompted);
-        self.calls -= 1;
-        self.lambdas.pop();
-        self.scopes.pop();
-        self.scopes.extend(caller);
-        result
-    }
-
-    pub fn observe(&mut self, filter: Option<&str>) -> Outcome<()> {
-        let mut result = Ok(());
-        while let Some(index) = self
-            .pending
-            .iter()
-            .position(|(name, _)| filter.is_none_or(|f| f == name))
-        {
-            let (_, job) = self.pending.remove(index).unwrap();
-            let joined = job.join().unwrap_or_else(|_| {
-                Err(Position { line: 1, column: 1 }.error("arrêt inattendu du paragraphe"))
-            });
-            if result.is_ok() && !self.host.cancelled() {
-                result = joined;
-            }
-        }
-        result
-    }
-
-    fn spawn(&mut self, name: &str, args: &[Expr], pos: Position) -> Outcome<()> {
-        if !self.program.functions.iter().any(|f| f.name == name) {
-            return Err(pos.error(format!("fonction « {name} » inconnue")));
-        }
-        let args = self.arguments(args)?;
-        let mut job = Runtime {
-            host: self.host.clone(),
-            book: self.book.clone(),
-            title: self.title.clone(),
-            program: self.program.clone(),
-            scopes: vec![self.scopes[0].clone()],
-            templates: self.templates.clone(),
-            jokers: vec![],
-            calls: 0,
-            created: None,
-            stopped: false,
-            precision: self.precision,
-            radians: self.radians,
-            indirection: 0,
-            events: false,
-            lambdas: vec![self.lambdas[0].clone()],
-            pending: VecDeque::new(),
-            imports: self.imports.clone(),
-            loading: self.loading.clone(),
-        };
-        let function = name.to_owned();
-        let handle = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
-            .spawn(move || {
-                let result = job.call(&function, args, pos).map(|_| ());
-                let children = job.observe(None);
-                result.and(children)
-            })
-            .map_err(|e| pos.error(e.to_string()))?;
-        self.pending.push_back((name.to_owned(), handle));
-        Ok(())
-    }
-
-    fn book_call(
-        &mut self,
-        name: &str,
-        function: &str,
-        args: &[Expr],
-        pos: Position,
-    ) -> Outcome<()> {
-        let args = self.arguments(args)?;
-        let key = (self.book.clone(), name.to_owned());
-        let imported = self
-            .imports
-            .get(&key)
-            .cloned()
-            .ok_or_else(|| pos.error(format!("livre « {name} » inconnu")))?;
-        let saved_title = std::mem::replace(&mut self.title, imported.title);
-        let saved_book = std::mem::replace(&mut self.book, imported.source);
-        let saved_program = std::mem::replace(&mut self.program, imported.program);
-        let saved_scopes = std::mem::replace(&mut self.scopes, vec![imported.globals]);
-        let saved_templates = std::mem::replace(&mut self.templates, imported.templates);
-        let result = self.call(function, args, pos);
-        let title = std::mem::replace(&mut self.title, saved_title);
-        let source = std::mem::replace(&mut self.book, saved_book);
-        let program = std::mem::replace(&mut self.program, saved_program);
-        let globals = std::mem::replace(&mut self.scopes, saved_scopes).remove(0);
-        let templates = std::mem::replace(&mut self.templates, saved_templates);
-        self.imports.insert(
-            key,
-            ImportedBook {
-                source,
-                title,
-                program,
-                globals,
-                templates,
-            },
-        );
-        result.map(|_| ())
-    }
-
-    fn process_event(&mut self, at_end: bool, pos: Position) -> Outcome<bool> {
-        if !self.events || self.host.cancelled() {
-            return Ok(false);
-        }
-        let Some(event) = self
-            .host
-            .event(at_end)
-            .map_err(|e| pos.error(e.to_string()))?
-        else {
-            return Ok(false);
-        };
-        let args = event
-            .arguments
-            .into_iter()
-            .map(|arg| match arg {
-                EventArgument::Value(v) => {
-                    let role = v.role();
-                    Ok(Place::new(v, role))
-                }
-                EventArgument::Actor(reference) => {
-                    let mut place = self
-                        .scopes
-                        .iter()
-                        .rev()
-                        .flat_map(|s| s.values())
-                        .chain(self.jokers.iter().rev())
-                        .find(|place| {
-                            !place.is_removed()
-                                && place.reference().is_some_and(|b| b.id == reference.id)
-                        })
-                        .cloned()
-                        .ok_or_else(|| pos.error("acteur d’événement hors de portée"))?;
-                    place.path = reference.path;
-                    Ok(place)
-                }
-            })
-            .collect::<Outcome<Vec<_>>>()?;
-        self.events = false;
-        let result = self.call(&event.paragraph, args, pos);
-        self.events = true;
-        result.map(|_| true)
     }
 
     fn execute(&mut self, statements: &[Statement]) -> Outcome<Flow> {
@@ -1049,32 +647,19 @@ impl Runtime {
             } => {
                 let source = self.operand(source)?.as_place(*position)?;
                 let mut i = 0usize;
+                let mut text_cache = TextIterationCache::default();
                 loop {
                     self.host
                         .checkpoint()
                         .map_err(|e| pos.error(e.to_string()))?;
-                    let item = match source.read(pos)? {
-                        Value::Casier(items) if i < items.len() => source
-                            .clone()
-                            .child(Key::Index(i))
-                            .detached_path(pos)?
-                            .bind("", &self.host, None, pos)?,
-                        Value::Number(n) if n.to_usize().is_some_and(|count| i < count) => {
-                            Place::new(Value::Number((i as u64).into()), Role::Number)
+                    let Some(item) = source.each_item(i, &mut text_cache, pos)? else {
+                        break;
+                    };
+                    let item = match item {
+                        EachItem::Casier(item) => {
+                            item.detached_path(pos)?.bind("", &self.host, None, pos)?
                         }
-                        value @ (Value::Text(_) | Value::TextUnits(_)) => {
-                            let units = value.utf16_units().unwrap();
-                            match units.get(i) {
-                                Some(unit) => {
-                                    Place::new(Value::from_utf16_units(vec![*unit]), Role::Text)
-                                }
-                                None => break,
-                            }
-                        }
-                        Value::Species { .. } => {
-                            return Err(pos.error("casier, texte ou nombre attendu"));
-                        }
-                        _ => break,
+                        EachItem::Value(item) => item,
                     };
                     *self.jokers.last_mut().unwrap() = item.clone();
                     if let Some(expr) = actor {

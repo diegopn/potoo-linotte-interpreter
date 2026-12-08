@@ -2,18 +2,13 @@
 
 //! French-language Linotte execution with injectable platform services.
 
-mod actors;
-mod atelier;
-mod commands;
-mod dispatch;
-mod eval;
-mod files;
 mod host;
-mod lexer;
-mod number;
-mod parser;
 mod runtime;
-mod text;
+mod syntax;
+
+pub(crate) use host::{atelier, dispatch, files};
+pub(crate) use runtime::{actors, eval, number, text};
+pub(crate) use syntax::{lexer, parser};
 
 use std::fmt;
 use std::io::{self, Write};
@@ -180,6 +175,18 @@ pub fn execute(source: &str, output: &mut impl Write) -> Result<(), Diagnostic> 
     impl<W: Write> Host for Writer<'_, W> {
         fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
             self.0.write_all(bytes)
+        }
+
+        fn needs_event_polling(&self) -> bool {
+            false
+        }
+
+        fn needs_checkpoint_polling(&self) -> bool {
+            false
+        }
+
+        fn tracks_actor_changes(&self) -> bool {
+            false
         }
     }
     execute_with_host("", source, &mut Writer(output))

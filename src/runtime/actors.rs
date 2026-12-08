@@ -3,6 +3,8 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
+use bigdecimal::ToPrimitive;
+
 use crate::dispatch::Proxy;
 use crate::files::File;
 use crate::runtime::Outcome;
@@ -44,8 +46,16 @@ struct Cell {
     role: Role,
     identity: Mutex<Option<Arc<Binding>>>,
     data: Mutex<Data>,
+    generation: AtomicU64,
     methods: Mutex<Vec<String>>,
     observers: Mutex<Vec<Weak<Binding>>>,
+}
+
+#[derive(Default)]
+pub(crate) struct TextIterationCache {
+    cell: Option<Arc<Cell>>,
+    generation: u64,
+    units: Vec<u16>,
 }
 
 #[derive(Clone)]
@@ -71,6 +81,7 @@ impl Place {
                 role,
                 identity: Mutex::new(None),
                 data: Mutex::new(data),
+                generation: AtomicU64::new(0),
                 methods: Default::default(),
                 observers: Default::default(),
             }),
@@ -317,6 +328,59 @@ impl Place {
         }
     }
 
+    pub fn each_item(
+        &self,
+        index: usize,
+        text_cache: &mut TextIterationCache,
+        pos: Position,
+    ) -> Outcome<Option<EachItem>> {
+        let cell = self.resolve(pos)?;
+        let data = cell.data.lock().unwrap();
+        match &*data {
+            Data::Casier(items) => Ok(items.get(index).cloned().map(EachItem::Casier)),
+            Data::Scalar(Value::Number(count)) => {
+                Ok(count.to_usize().filter(|count| index < *count).map(|_| {
+                    EachItem::Value(Place::new(
+                        Value::Number((index as u64).into()),
+                        Role::Number,
+                    ))
+                }))
+            }
+            Data::Scalar(Value::Text(text)) => {
+                Self::cache_text_units(&cell, text_cache, || text.encode_utf16().collect());
+                Ok(text_cache.units.get(index).copied().map(|unit| {
+                    EachItem::Value(Place::new(Value::from_utf16_units(vec![unit]), Role::Text))
+                }))
+            }
+            Data::Scalar(Value::TextUnits(units)) => {
+                Self::cache_text_units(&cell, text_cache, || units.clone());
+                Ok(text_cache.units.get(index).copied().map(|unit| {
+                    EachItem::Value(Place::new(Value::from_utf16_units(vec![unit]), Role::Text))
+                }))
+            }
+            Data::Species(_, _) => Err(pos.error("casier, texte ou nombre attendu")),
+            _ => Ok(None),
+        }
+    }
+
+    fn cache_text_units(
+        cell: &Arc<Cell>,
+        cache: &mut TextIterationCache,
+        units: impl FnOnce() -> Vec<u16>,
+    ) {
+        let generation = cell.generation.load(Ordering::Acquire);
+        if cache
+            .cell
+            .as_ref()
+            .is_none_or(|cached| !Arc::ptr_eq(cached, cell))
+            || cache.generation != generation
+        {
+            cache.cell = Some(Arc::clone(cell));
+            cache.generation = generation;
+            cache.units = units();
+        }
+    }
+
     pub fn write(&self, value: Value, pos: Position) -> Outcome<()> {
         let cell = self.resolve(pos)?;
         self.replace(
@@ -408,7 +472,11 @@ impl Place {
         for b in &observers {
             Self::watch_children(&data, b, pos, 0)?;
         }
-        *cell.data.lock().unwrap() = data;
+        {
+            let mut current = cell.data.lock().unwrap();
+            *current = data;
+            cell.generation.fetch_add(1, Ordering::Release);
+        }
         for b in observers {
             let Some(root) = b.root.upgrade() else {
                 continue;
@@ -436,6 +504,11 @@ impl Place {
         }
         Ok(())
     }
+}
+
+pub(crate) enum EachItem {
+    Casier(Place),
+    Value(Place),
 }
 
 fn compatible(expected: &Role, kind: &Role) -> bool {
