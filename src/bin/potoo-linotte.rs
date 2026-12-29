@@ -169,7 +169,7 @@ fn main() -> ExitCode {
     let result = execute_with_host(&path.to_string_lossy(), &source, &mut console);
     let flush_result = console.flush_output();
     if let Err(error) = result {
-        eprintln!("{}:{error}", path.display());
+        eprintln!("{error}");
         return ExitCode::FAILURE;
     }
     if let Err(error) = flush_result {

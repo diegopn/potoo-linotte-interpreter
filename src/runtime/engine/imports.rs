@@ -20,7 +20,9 @@ impl Runtime {
         let saved_program = std::mem::replace(&mut self.program, imported.program);
         let saved_scopes = std::mem::replace(&mut self.scopes, vec![imported.globals]);
         let saved_templates = std::mem::replace(&mut self.templates, imported.templates);
-        let result = self.call(function, args, pos);
+        let result = self
+            .call(function, args, pos)
+            .map_err(|error| error.with_source(&self.book));
         let title = std::mem::replace(&mut self.title, saved_title);
         let source = std::mem::replace(&mut self.book, saved_book);
         let program = std::mem::replace(&mut self.program, saved_program);

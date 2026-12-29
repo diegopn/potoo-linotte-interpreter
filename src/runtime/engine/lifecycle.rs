@@ -116,7 +116,8 @@ impl Runtime {
                 return Err(pos.error("référence circulaire entre livres"));
             }
             pos.check_depth(self.loading.len())?;
-            let imported = Arc::new(parser::parse(&source)?);
+            let imported =
+                Arc::new(parser::parse(&source).map_err(|error| error.with_source(&book))?);
             self.loading.push(self.book.clone());
             let saved_book = std::mem::replace(&mut self.book, book.clone());
             let saved_title = std::mem::replace(&mut self.title, default_title(&book));
@@ -133,6 +134,7 @@ impl Runtime {
                 }
                 Ok(())
             });
+            let result = result.map_err(|error| error.with_source(&book));
             let globals = std::mem::replace(&mut self.scopes, saved_scopes).remove(0);
             let templates = std::mem::replace(&mut self.templates, saved_templates);
             self.book = saved_book;

@@ -19,6 +19,8 @@ pub use parser::Role;
 
 #[derive(Debug)]
 pub struct Diagnostic {
+    /// The book containing the error, when execution supplied a name.
+    pub source: Option<String>,
     pub line: usize,
     pub column: usize,
     pub message: String,
@@ -26,7 +28,19 @@ pub struct Diagnostic {
 
 impl fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(source) = &self.source {
+            write!(f, "{source}:")?;
+        }
         write!(f, "{}:{}: {}", self.line, self.column, self.message)
+    }
+}
+
+impl Diagnostic {
+    pub(crate) fn with_source(mut self, source: &str) -> Self {
+        if self.source.is_none() && !source.is_empty() {
+            self.source = Some(source.to_owned());
+        }
+        self
     }
 }
 
@@ -41,6 +55,7 @@ struct Position {
 impl Position {
     fn error(self, message: impl Into<String>) -> Diagnostic {
         Diagnostic {
+            source: None,
             line: self.line,
             column: self.column,
             message: message.into(),
@@ -194,7 +209,8 @@ pub fn execute(source: &str, output: &mut impl Write) -> Result<(), Diagnostic> 
 
 /// Runs the UTF-8 source of a named book using the supplied host.
 pub fn execute_with_host(book: &str, source: &str, host: &mut dyn Host) -> Result<(), Diagnostic> {
-    runtime::run(book, parser::parse(source)?, host)
+    let program = parser::parse(source).map_err(|error| error.with_source(book))?;
+    runtime::run(book, program, host).map_err(|error| error.with_source(book))
 }
 
 /// Runs a book in Atelier transcript mode, using `>` declarations as scripted
@@ -206,12 +222,16 @@ pub fn execute_with_atelier_tests(
     source: &str,
     host: &mut dyn Host,
 ) -> Result<usize, Diagnostic> {
-    let program = parser::parse(source)?;
+    let program = parser::parse(source).map_err(|error| error.with_source(book))?;
     if program.transcript.is_empty() {
-        return Err(atelier::no_tests());
+        return Err(atelier::no_tests().with_source(book));
     }
     let entries = program.transcript.clone();
     let mut test_host = atelier::TestHost::new(host, &entries);
-    runtime::run(book, program, &mut test_host)?;
-    Ok(test_host.checks())
+    runtime::run(book, program, &mut test_host).map_err(|error| error.with_source(book))?;
+    test_host.finish().map_err(|error| {
+        Position { line: 1, column: 1 }
+            .error(error.to_string())
+            .with_source(book)
+    })
 }
