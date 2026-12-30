@@ -43,6 +43,7 @@ pub(crate) fn serve(
             .stack_size(8 * 1024 * 1024)
             .spawn_scoped(scope, move || start(proxy))
             .map_err(|e| Diagnostic {
+                source: None,
                 line: 1,
                 column: 1,
                 message: e.to_string(),
@@ -51,6 +52,7 @@ pub(crate) fn serve(
             service(host);
         }
         runner.join().map_err(|_| Diagnostic {
+            source: None,
             line: 1,
             column: 1,
             message: "arrêt inattendu du livre".into(),

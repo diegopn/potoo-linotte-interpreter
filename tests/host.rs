@@ -468,3 +468,49 @@ fn platform_events_call_the_named_paragraph_with_supplied_values() {
     assert_eq!(host.output, "start\nhôte\n".as_bytes());
     assert!(host.events.contains(&true));
 }
+
+#[test]
+fn atelier_checks_all_entries_and_preserves_failures_after_recovery() {
+    let mut host = ProbeHost::default();
+    assert!(execute_with_atelier_tests("tests.liv", "tests\n    > A\ntermine", &mut host).is_err());
+    assert!(execute_with_atelier_tests(
+        "tests.liv",
+        "tests\n    < A\ntexte est un texte\nessaie\n    affiche \"B\"\n    demande texte\nsinon\n    termine\nferme",
+        &mut host,
+    ).is_err());
+    let checks = execute_with_atelier_tests(
+        "tests.liv",
+        "tests\n    < A\n    < B\naffiche \"A\" & \"B\"",
+        &mut host,
+    )
+    .unwrap();
+    assert_eq!(checks, 2);
+}
+
+#[test]
+fn imported_diagnostics_identify_the_innermost_book() {
+    struct Books;
+    impl Host for Books {
+        fn write(&mut self, _: &[u8]) -> io::Result<()> {
+            Ok(())
+        }
+        fn load(&mut self, _: &str, path: &str) -> io::Result<(String, String)> {
+            let source = match path {
+                "child.liv" => {
+                    "bibliothèque\n    grand référence \"grand.liv\"\nbonjour :\n    parcours absent de grand"
+                }
+                "grand.liv" => "bonjour :\n    affiche inconnu",
+                "broken.liv" => "bonjour :\n    affiche \"unterminated",
+                _ => return Err(io::ErrorKind::NotFound.into()),
+            };
+            Ok((path.to_owned(), source.to_owned()))
+        }
+    }
+    let syntax = "bibliothèque\n    broken référence \"broken.liv\"\nparcours bonjour de broken";
+    let error = execute_with_host("main.liv", syntax, &mut Books).unwrap_err();
+    assert_eq!(error.source.as_deref(), Some("broken.liv"));
+    let nested = "bibliothèque\n    child référence \"child.liv\"\nparcours bonjour de child";
+    let error = execute_with_host("main.liv", nested, &mut Books).unwrap_err();
+    assert_eq!(error.source.as_deref(), Some("grand.liv"));
+    assert!(error.to_string().starts_with("grand.liv:"));
+}

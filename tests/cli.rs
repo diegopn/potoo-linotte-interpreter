@@ -164,3 +164,20 @@ fn cli_requires_exactly_one_source_file() {
     assert_eq!(multiple.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&multiple.stderr).contains("potoo-linotte <fichier.liv>"));
 }
+
+#[test]
+fn cli_reports_the_imported_file_for_runtime_errors() {
+    let directory = ProgramDirectory::new();
+    let main = directory
+        .write("bibliothèque\n    enfant référence \"enfant.liv\"\nparcours bonjour de enfant");
+    fs::write(
+        directory.0.join("enfant.liv"),
+        "bonjour :\n    affiche inconnu",
+    )
+    .unwrap();
+    let output = Command::new(CLI).arg(main).output().unwrap();
+    assert!(!output.status.success());
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(error.contains("enfant.liv:2:"), "{error}");
+    assert!(!error.contains("programme.liv:"), "{error}");
+}

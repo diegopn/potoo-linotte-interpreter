@@ -8,6 +8,8 @@ pub(crate) struct TestHost<'a> {
     host: &'a mut dyn Host,
     entries: VecDeque<(bool, String)>,
     checks: usize,
+    output: Vec<u8>,
+    failure: Option<String>,
 }
 
 impl<'a> TestHost<'a> {
@@ -16,14 +18,45 @@ impl<'a> TestHost<'a> {
             host,
             entries: entries.iter().cloned().collect(),
             checks: 0,
+            output: Vec::new(),
+            failure: None,
         }
     }
 
-    pub(crate) fn checks(&self) -> usize {
-        self.checks
+    pub(crate) fn finish(&mut self) -> io::Result<usize> {
+        if let Some(failure) = &self.failure {
+            return Err(io::Error::other(failure.clone()));
+        }
+        if !self.output.is_empty() {
+            self.finish_line()?;
+        }
+        if !self.entries.is_empty() {
+            return Err(io::Error::other(
+                "les tests contiennent des entrées ou sorties non vérifiées",
+            ));
+        }
+        Ok(self.checks)
+    }
+
+    fn finish_line(&mut self) -> io::Result<()> {
+        let bytes = std::mem::take(&mut self.output);
+        let line = std::str::from_utf8(&bytes)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        self.take(false, Some(line)).map(|_| ())
     }
 
     fn take(&mut self, input: bool, actual: Option<&str>) -> io::Result<String> {
+        if let Some(failure) = &self.failure {
+            return Err(io::Error::other(failure.clone()));
+        }
+        let result = self.take_entry(input, actual);
+        if let Err(error) = &result {
+            self.failure = Some(error.to_string());
+        }
+        result
+    }
+
+    fn take_entry(&mut self, input: bool, actual: Option<&str>) -> io::Result<String> {
         let Some((expected_input, expected)) = self.entries.pop_front() else {
             return Err(io::Error::other(if input {
                 "les tests ont échoué : plus de test pour la demande"
@@ -53,10 +86,15 @@ impl<'a> TestHost<'a> {
 
 impl Host for TestHost<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
-        let text = std::str::from_utf8(bytes)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        let value = text.strip_suffix('\n').unwrap_or(text);
-        self.take(false, Some(value)).map(|_| ())
+        for part in bytes.split_inclusive(|byte| *byte == b'\n') {
+            if let Some(line) = part.strip_suffix(b"\n") {
+                self.output.extend_from_slice(line);
+                self.finish_line()?;
+            } else {
+                self.output.extend_from_slice(part);
+            }
+        }
+        Ok(())
     }
 
     fn prompt(&mut self, _bytes: &[u8]) -> io::Result<()> {
