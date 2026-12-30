@@ -171,6 +171,11 @@ impl<'a> Parser<'a> {
                 break;
             }
             self.advance();
+            if self.matches("+") || self.matches("-") {
+                return Err(self.token().position.error(
+                    "parenthesize a signed operand after a binary operator, for example 3 + (-2)",
+                ));
+            }
             self.expression_into(precedence + 1, depth + 1, out)?;
             out.push(Instruction::Binary(op, token.position));
         }
