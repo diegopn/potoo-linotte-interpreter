@@ -136,7 +136,10 @@ impl Place {
             }
             observers.push(weak);
         }
-        let data = cell.data.lock().unwrap().clone();
+        let data = match &*cell.data.lock().unwrap() {
+            Data::Scalar(_) => return Ok(()),
+            data => data.clone(),
+        };
         Self::watch_children(&data, binding, pos, depth + 1)
     }
 
@@ -295,6 +298,24 @@ impl Place {
         self
     }
 
+    pub fn is_scalar_casier(&self, pos: Position) -> Outcome<bool> {
+        let cell = self.resolve(pos)?;
+        Ok(
+            matches!(&cell.role, Role::Casier(Some(element)) if matches!(**element, Role::Number | Role::Text))
+                && matches!(&*cell.data.lock().unwrap(), Data::Casier(_)),
+        )
+    }
+
+    pub fn text_unit(&self, index: usize, pos: Position) -> Outcome<Option<Option<u16>>> {
+        let cell = self.resolve(pos)?;
+        let data = cell.data.lock().unwrap();
+        Ok(match &*data {
+            Data::Scalar(Value::Text(text)) => Some(text.encode_utf16().nth(index)),
+            Data::Scalar(Value::TextUnits(units)) => Some(units.get(index).copied()),
+            _ => None,
+        })
+    }
+
     pub fn read(&self, pos: Position) -> Outcome<Value> {
         Self::export(&self.resolve(pos)?, pos, 0)
     }
@@ -422,10 +443,10 @@ impl Place {
             return Ok(true);
         }
         pos.check_depth(depth)?;
-        let children = match cell.data.lock().unwrap().clone() {
-            Data::Casier(c) => c,
-            Data::Species(_, fields) => fields.into_iter().map(|(_, p)| p).collect(),
-            _ => return Ok(false),
+        let children = match &*cell.data.lock().unwrap() {
+            Data::Casier(c) => c.clone(),
+            Data::Species(_, fields) => fields.iter().map(|(_, p)| p.clone()).collect(),
+            Data::Scalar(_) => return Ok(false),
         };
         for item in children {
             if Self::contains(&item.resolve(pos)?, needle, pos, depth + 1)? {

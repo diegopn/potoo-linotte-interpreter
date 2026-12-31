@@ -23,6 +23,14 @@ pour compteur de 1 à 3 affiche compteur"#;
 }
 
 #[test]
+fn binary_actor_expressions_preserve_operand_order() {
+    let source = "a est un nombre valant 7\nb est un nombre valant 2\naffiche a - b\naffiche b - a";
+    let mut output = Vec::new();
+    execute(source, &mut output).unwrap();
+    assert_eq!(output, b"5\n-5\n");
+}
+
+#[test]
 fn collection_iteration_exposes_each_value_through_joker() {
     let source = r#"nombres est un casier de nombres valant 2, 4, 6
 pour chaque nombres
@@ -103,4 +111,20 @@ fn invalid_actor_reports_its_source_line_and_column() {
 
     assert_eq!(diagnostic.line, 1);
     assert!(diagnostic.column > 0);
+}
+
+#[test]
+fn scalar_casier_selection_keeps_aliases_and_checks_bounds() {
+    let source =
+        "liste est un casier de nombres valant 2, 4, 6\naffiche liste{0}\naffiche liste{2}";
+    let mut output = Vec::new();
+    execute(source, &mut output).unwrap();
+    assert_eq!(output, b"2\n6\n");
+    assert!(
+        execute(
+            "liste est un casier de nombres valant 1\naffiche liste{1}",
+            &mut Vec::new()
+        )
+        .is_err()
+    );
 }

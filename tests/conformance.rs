@@ -272,3 +272,17 @@ fn chr_truncates_fractional_numbers_toward_zero_before_casting() {
         "65\n65471\n",
     );
 }
+
+#[test]
+fn numeric_constants_keep_their_full_precision_on_repeated_reads() {
+    let mut output = Vec::new();
+    execute("affiche pi\naffiche euler\naffiche pi", &mut output).unwrap();
+    let text = String::from_utf8(output).unwrap();
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[0], lines[2]);
+    assert!(lines[0].starts_with("3.141592653589793238462643383279"));
+    assert!(lines[1].starts_with("2.718281828459045235360287471352"));
+    assert_eq!(lines[0].len(), 102);
+    assert_eq!(lines[1].len(), 102);
+}
