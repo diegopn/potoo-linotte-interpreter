@@ -1,5 +1,6 @@
 use bigdecimal::{FromPrimitive, RoundingMode, ToPrimitive, Zero};
 use std::cmp::Ordering;
+use std::sync::OnceLock;
 
 use crate::number::{arithmetic, normalize, parse_number};
 use crate::parser::{self, Binary, Comparison, Expr, Fragment, Instruction};
@@ -57,6 +58,30 @@ impl Runtime {
     }
 
     pub fn operand(&mut self, expr: &Expr) -> Outcome<Operand> {
+        if let [Instruction::Actor(name, pos)] = expr.as_slice() {
+            return self.actor(name, *pos);
+        }
+        if let [Instruction::Literal(value)] = expr.as_slice() {
+            return Ok(Operand::Literal(value.clone()));
+        }
+        if let [
+            Instruction::Actor(left, left_pos),
+            Instruction::Actor(right, right_pos),
+            Instruction::Binary(op, pos),
+        ] = expr.as_slice()
+        {
+            let left = self.actor(left, *left_pos)?;
+            let right = self.actor(right, *right_pos)?;
+            let right = right.value(*pos)?;
+            let left = left.value(*pos)?;
+            return Ok(Operand::Literal(binary(
+                *op,
+                left,
+                right,
+                *pos,
+                self.precision,
+            )?));
+        }
         let mut stack = Vec::<Operand>::new();
         for instruction in expr {
             let value = match instruction {
@@ -114,11 +139,30 @@ impl Runtime {
                     let mut base = stack.pop().unwrap();
                     for index in indices {
                         let i = index_of(&self.eval(index)?, *p)?;
+                        if let Operand::Actor(place) = &base
+                            && place.is_scalar_casier(*p)?
+                        {
+                            let Operand::Actor(place) = base else {
+                                unreachable!()
+                            };
+                            base = Operand::Actor(place.child(Key::Index(i)));
+                            continue;
+                        }
+                        if let Operand::Actor(place) = &base
+                            && let Some(unit) = place.text_unit(i, *p)?
+                        {
+                            let unit = unit.ok_or_else(|| p.error("indice hors limites"))?;
+                            base = Operand::Literal(Value::from_utf16_units(vec![unit]));
+                            continue;
+                        }
                         base = match base.value(*p)? {
-                            Value::Text(_) | Value::TextUnits(_) => {
-                                let units = base.value(*p)?.utf16_units().unwrap();
-                                let unit =
-                                    *units.get(i).ok_or_else(|| p.error("indice hors limites"))?;
+                            value @ (Value::Text(_) | Value::TextUnits(_)) => {
+                                let unit = match value {
+                                    Value::Text(text) => text.encode_utf16().nth(i),
+                                    Value::TextUnits(units) => units.get(i).copied(),
+                                    _ => unreachable!(),
+                                }
+                                .ok_or_else(|| p.error("indice hors limites"))?;
                                 Operand::Literal(Value::from_utf16_units(vec![unit]))
                             }
                             Value::Casier(_) => {
@@ -192,14 +236,20 @@ impl Runtime {
         }
         let value = match name {
             "vrai" | "faux" => Value::flag(name == "vrai"),
-            "pi" => Value::Number(parse_number(
-                "3.1415926535897932384626433832795028841971693993751058209749445923078164062862089986280348253421170679",
-                pos,
-            )?),
-            "euler" => Value::Number(parse_number(
-                "2.7182818284590452353602874713526624977572470936999595749669676277240766303535475945713821785251664274",
-                pos,
-            )?),
+            "pi" => {
+                static PI: OnceLock<BigDecimal> = OnceLock::new();
+                Value::Number(PI.get_or_init(|| parse_number(
+                    "3.1415926535897932384626433832795028841971693993751058209749445923078164062862089986280348253421170679",
+                    pos,
+                ).expect("valid constant")).clone())
+            }
+            "euler" => {
+                static EULER: OnceLock<BigDecimal> = OnceLock::new();
+                Value::Number(EULER.get_or_init(|| parse_number(
+                    "2.7182818284590452353602874713526624977572470936999595749669676277240766303535475945713821785251664274",
+                    pos,
+                ).expect("valid constant")).clone())
+            }
             "version" => Value::Text("π".into()),
             "spécification" => Value::Text("3".into()),
             "auteur" => Value::Text("Mounès Ronan (http://codevallee.fr)".into()),
